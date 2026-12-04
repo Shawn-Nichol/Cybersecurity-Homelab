@@ -47,7 +47,7 @@ This README documents what I have built and verified so far. Anything not yet bu
 
 `vmbr1` to `vmbr4` have no bridge ports and no IP on the Proxmox host. The lab zones cannot reach the Proxmox UI except through rules I allow on the firewall.
 
-![Lab network design](images/00-diagram.svg)
+![Lab network design as built: four segments behind OPNsense, test hosts, and key rules](images/00-diagram.svg)
 
 *Lab design. MGMT, ATTACKER and VICTIM each have a Debian test host; the SIEM segment has no host until Phase 04.*
 
