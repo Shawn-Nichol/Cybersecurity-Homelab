@@ -40,7 +40,7 @@ This shows the current state of the lab. Solid lines are built and dashed lines 
 | Phase | Topic | What it will show | Status | Write-up |
 |---|---|---|---|---|
 | 01 | Proxmox foundation and fault investigation | Stable hypervisor, documented troubleshooting | Complete | [docs/01-proxmox-foundation](docs/01-proxmox-foundation/README.md) |
-| 02 | Network segmentation with an OPNsense firewall | Segmented network design, firewall rules, and traffic-flow testing | In progress: firewall deployed, rules and tests pending | [docs/02-network-segmentation](docs/02-network-segmentation/README.md) |
+| 02 | Network segmentation with an OPNsense firewall | Segmented network design, firewall rules, and traffic-flow testing | Nearly complete: rules built, tests T01–T09 passed with log evidence | [docs/02-network-segmentation](docs/02-network-segmentation/README.md) |
 | 03 | Core lab: Active Directory, Windows and Linux endpoints, Sysmon | Realistic targets that generate useful telemetry | Planned | |
 | 04 | Wazuh SIEM and agent deployment | Log collection and a working detection pipeline | Planned | |
 | 05 | **Project 1:** Attack simulation, detection and triage | Detections mapped to MITRE ATT&CK, with a triage report | Planned | |
@@ -61,11 +61,11 @@ I deployed a single-node Proxmox VE hypervisor and investigated a reproducible h
 
 [Read the full write-up](docs/01-proxmox-foundation/README.md)
 
-## Phase 02 Summary (in progress)
+## Phase 02 Summary (nearly complete)
 
-I deployed an OPNsense firewall as a VM with five virtual NICs, one on my home network and four on internal bridges with no physical port. I verified the installer against its published checksum, caught and corrected a default interface assignment that had the WAN and LAN reversed, restricted GUI access on the WAN to a single admin host, and turned IPv6 off after the WAN picked up a public address. I also locked myself out of the GUI once and recovered through the VM console, which the write-up covers. The segment rules and the traffic-flow tests that prove them are the next step, so I haven't claimed any results from them yet.
+I deployed an OPNsense firewall as a VM with five virtual NICs, one on my home network and four on internal bridges with no physical port, then built four lab segments (management, attacker, victim, SIEM). Each segment allows only ICMP and DNS to its own gateway, then blocks and logs traffic to private address space, so the zones cannot reach each other, my home router or the Proxmox host unless a rule allows it. I proved the policy from a Debian test host in each segment, and counted a block only when the terminal result and a logged block row in OPNsense agreed. Along the way I caught a reversed default interface assignment, a default allow rule that survived my first clean-up, and a lockout I caused myself, and the write-up covers each. A few tests wait on hosts that come in later phases.
 
-[Read the write-up so far](docs/02-network-segmentation/README.md)
+[Read the write-up](docs/02-network-segmentation/README.md)
 
 ## Skills Demonstrated
 
@@ -82,6 +82,8 @@ I deployed an OPNsense firewall as a VM with five virtual NICs, one on my home n
 - Installer integrity verification with SHA-256
 - Encrypted backup and restore verification (AES-256, hash comparison)
 - Recovery of a locked-out management interface through the VM console
+- Firewall rule design: ordered per-interface rules, logged RFC1918 blocks, default deny
+- Policy verification with firewall log evidence (OPNsense Live View)
 
 ## Repository Layout
 
@@ -93,7 +95,11 @@ cybersecurity-homelab/
     │   ├── README.md
     │   └── images/
     └── 02-network-segmentation/
-        ├── README.md
+        ├── README.md               overview, policy, verification, key findings
+        ├── build.md
+        ├── firewall-rules.md
+        ├── testing.md
+        ├── findings.md
         └── images/
 ```
 
