@@ -10,11 +10,15 @@ I created an alias `RFC1918` (type Network(s)) containing `10.0.0.0/8`, `172.16.
 
 ![RFC1918 alias defined (type Network(s), three ranges)](images/13-alias-rfc1918.png)
 
+*Firewall → Aliases: `RFC1918`, type Network(s), with the three private ranges. The Loaded# cell is blank, which is why I checked Diagnostics instead.*
+
 ## Anti-lockout rule
 
 While preparing the MGMT clean-up I checked Firewall → Settings → Advanced and found **Disable administration anti-lockout rule** ticked, which I had set earlier in the build. I unticked it and saved. The automatically generated rules on MGMT then listed two "anti-lockout rule" entries (TCP to This Firewall, ports 80 and 443). That keeps GUI access on MGMT available even after the default allow rules are removed. I also added my own explicit MGMT rule for the GUI ([MGMT rules](#mgmt) below) so the access path does not depend on the generated rule alone.
 
 ![Anti-lockout rule enabled and listed under automatically generated rules (other generated rules redacted)](images/14b-anti-lockout-enabled.png)
+
+*Automatically generated rules after re-enabling the anti-lockout: two MGMT entries, TCP to This Firewall on 80 and 443. Other generated rules are redacted.*
 
 ## Rule design
 
@@ -29,6 +33,10 @@ Rules on OPNsense are evaluated per interface on traffic entering it, first matc
 | 3 | Block | any | VICTIM net | `RFC1918` | – | **on** | VICTIM block RFC1918 |
 | 4 | Pass | any | VICTIM net | any | – | off | VICTIM temp internet |
 
+![VICTIM rules](images/15-rules-victim.png)
+
+*VICTIM interface rules in OPNsense, in the order above. The bell icons in the Commands column show logging is on only for the RFC1918 block.*
+
 ### ATTACKER and SIEM
 
 The same three rules on each; the source is that segment's net, and there is no internet rule.
@@ -38,6 +46,14 @@ The same three rules on each; the source is that segment's net, and there is no 
 | 1 | Pass | TCP/UDP | This Firewall | 53 | off |
 | 2 | Pass | ICMP | This Firewall | – | off |
 | 3 | Block | any | `RFC1918` | – | **on** |
+
+![ATTACKER rules](images/16-rules-attacker.png)
+
+*ATTACKER interface rules: DNS and ICMP to the gateway, then the logged RFC1918 block, and no internet rule. Taken before the temporary T05 SSH test rule was added; [testing.md](testing.md#t05-one-rule-tested-blocked-allowed-blocked) shows the rule list with it disabled.*
+
+![SIEM rules](images/17-rules-siem.png)
+
+*SIEM interface rules: the same three rules as ATTACKER.*
 
 ### MGMT
 
@@ -54,10 +70,9 @@ These replace the two default "allow LAN to any" rules.
 
 I built the new MGMT rules first, applied them, then deleted the IPv4 and IPv6 default allow rules and applied again. I confirmed I could still reach the GUI through the WAN address afterwards.
 
-![VICTIM rules](images/15-rules-victim.png)
-![ATTACKER rules](images/16-rules-attacker.png)
-![SIEM rules](images/17-rules-siem.png)
 ![MGMT rules after removing the default allow rules](images/18-rules-mgmt.png)
+
+*MGMT interface rules after the clean-up: the six rules above in order, with no default allow rules left. Only the RFC1918 block (red X) has logging on.*
 
 ## Compensating controls and accepted risks
 

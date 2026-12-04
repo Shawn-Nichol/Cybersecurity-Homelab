@@ -41,6 +41,8 @@ vmbr4            UNKNOWN        xx:xx:xx:xx:xx:xx <BROADCAST,MULTICAST,UP,LOWER_
 
 ![Proxmox Network tab showing vmbr0 to vmbr4 (identifiers and home IP blurred)](images/01-bridges.png)
 
+*Proxmox → pve → System → Network. Only `vmbr0` has a port (`nic0`) and an address; `vmbr1` to `vmbr4` have no ports and no CIDR, so they exist only inside the host. The comments name each lab segment.*
+
 ### Installer download and verification
 
 I downloaded the OPNsense 26.7 amd64 DVD image from the LeaseWeb (Montreal) mirror to the node and compared its SHA-256 hash with the value published on the OPNsense download page before unpacking it. I compared once during the install, then repeated the check later on a fresh download of the same file to capture the evidence. The repeat download was deleted without unpacking.
@@ -62,7 +64,12 @@ The two values match. A checksum from the same site as the download does not pro
 I unpacked the image with `bunzip2` with turbo off. The node did not reset, and the unpacked ISO was about 2 GB.
 
 ![sha256sum output on the node](images/03a-iso-checksum-node.png)
+
+*`sha256sum` run on the node against the downloaded image.*
+
 ![Published SHA-256 on the OPNsense download page](images/03b-iso-checksum-website.png)
+
+*The OPNsense download page for the same image and mirror (LeaseWeb, Montreal). The published hash at the bottom matches the one above. The page's own note says a checksum next to the image does not prove authenticity on a given mirror.*
 
 ### OPNsense VM
 
@@ -79,6 +86,8 @@ I unpacked the image with `bunzip2` with turbo off. The node did not reset, and 
 I used raw disk format to avoid copy-on-write layered on Btrfs. NIC order matters because `net0` to `net4` map to `vtnet0` to `vtnet4` inside OPNsense.
 
 ![OPNsense VM hardware (MAC addresses blurred)](images/02-vm-hardware.png)
+
+*VM 100 hardware before the install: 4 GiB with ballooning off, 2 cores of type `host`, q35, a 32 GB raw disk, and `net0` to `net4` on `vmbr0` to `vmbr4` in order. The installer ISO is still attached here; I removed it after the install.*
 
 I installed with the UFS option, then set the VM's CD/DVD drive to "Do not use any media" so it boots from disk.
 
@@ -102,11 +111,15 @@ Hardware checksum offload, TCP segmentation offload, and large receive offload a
 
 ![OPNsense Interfaces > Settings with the three offload options disabled and IPv6 turned off](images/04b-interfaces-settings.png)
 
+*Interfaces → Settings: the three hardware offload options are disabled and "Turn off IPv6" is ticked.*
+
 ![OPNsense Interfaces > Assignments (MAC addresses blurred)](images/04-interfaces-assigned.png)
 
-Console menu after IPv6 was set to None. The WAN shows only an IPv4 line. WAN address and HTTPS fingerprint are redacted:
+*Interfaces → Assignments after the fix: `wan` is on `vtnet0` (home network) and `lan` is on `vtnet1` (management).*
 
 ![OPNsense console menu with WAN address and certificate fingerprint redacted](images/05b-console-menu.png)
+
+*The OPNsense console after IPv6 was set to None. LAN (`vtnet1`) is 10.10.10.1/24 and the WAN (`vtnet0`) now shows only an IPv4 line. WAN address and HTTPS fingerprint are redacted.*
 
 ### WAN access and rules
 
@@ -117,6 +130,8 @@ My workstation is on the same network as the firewall's WAN. To reach the GUI fr
 | Pass | TCP | single admin workstation (/32) | This Firewall | 443 | Admin workstation to firewall GUI |
 
 ![WAN rule list: single admin workstation to firewall GUI on 443](images/07-wan-rules.png)
+
+*Firewall → Rules → WAN: one pass rule, TCP from a single /32 to This Firewall on https. Everything else arriving on the WAN falls to default deny.*
 
 ### Segment interfaces (ATTACKER, VICTIM, SIEM)
 
@@ -132,8 +147,16 @@ I added `vtnet2`, `vtnet3` and `vtnet4` under Interfaces → Assignments, enable
 **NIC mapping check.** Before enabling anything, I compared the MAC address of each `vtnet` device in OPNsense against the NIC list on VM 100's Hardware tab in Proxmox. All five matched, and each NIC sits on the intended bridge (`net0`–`net4` on `vmbr0`–`vmbr4`). I did this so a swapped pair could not mislabel the later tests.
 
 ![OPNsense Interfaces > Assignments with the Device column redacted](images/11-interfaces-assignments.png)
+
+*OPNsense side of the check: each identifier and description against its `vtnet` device. The MAC address after each device is redacted.*
+
 ![Proxmox VM 100 hardware: each NIC on its intended bridge (MACs redacted)](images/11b-vm-nic-mapping.png)
+
+*Proxmox side of the check: `net0` to `net4` on `vmbr0` to `vmbr4`. I matched the (redacted) MAC on each line to the one OPNsense showed for the same `vtnet`. The ISO is detached, so the VM boots from disk.*
+
 ![OPNsense Interfaces > Overview: four lab interfaces with static addresses (WAN row redacted)](images/12-interface-ip-config.png)
+
+*Interfaces → Overview: each lab interface has its static gateway address (.1/24) and a connected route for its subnet, with no IPv6 address.*
 
 ### DHCP
 
@@ -149,6 +172,8 @@ OPNsense generated the "allow access to DHCP server" rules for ATTACKER and VICT
 
 ![Dnsmasq DHCP ranges for MGMT, ATTACKER and VICTIM](images/19-dhcp-ranges.png)
 
+*Services → Dnsmasq DNS & DHCP → DHCP ranges: .100 to .199 on MGMT, ATTACKER and VICTIM. SIEM has no range.*
+
 ### Test hosts
 
 For the traffic tests I used small Debian VMs, one per segment, so a blocked connection can only be the firewall rule and not an application or AD issue. Windows hosts and Active Directory come in Phase 03.
@@ -156,6 +181,8 @@ For the traffic tests I used small Debian VMs, one per segment, so a blocked con
 **Installer.** I downloaded the Debian 13.8.0 amd64 netinst ISO to the node with a hash set on the download, taken from Debian's `SHA512SUMS` file. Proxmox reported `checksum verified` and the task ended `TASK OK`. As with OPNsense, this detects a corrupted download, not a compromised mirror. Turbo Boost was off (`no_turbo` = 1) when I checked at the start of the session.
 
 ![Proxmox download task log: Debian netinst checksum verified](images/20-debian-iso-verified.png)
+
+*Proxmox download task for the Debian netinst ISO. The last lines show `calculating checksum...OK, checksum verified` and `TASK OK`.*
 
 **VICTIM host.** I built `victim-deb01` (VM 101) with 1 core (type `host`), 1 GiB RAM with ballooning off, an 8 GiB raw disk on Btrfs-backed storage with discard on, and one VirtIO NIC on `vmbr3` with the Proxmox firewall off. I did a minimal install with the SSH server and no desktop. The installer obtained a DHCP lease and reached the Debian mirror through the VICTIM rules, which was the first working end-to-end check of DHCP, DNS and the temporary internet rule. `curl` was not installed by default, so I added it with `apt`.
 
@@ -169,15 +196,42 @@ For the traffic tests I used small Debian VMs, one per segment, so a blocked con
 
 Each host's default route pointed at its segment gateway (`.1`), set by DHCP. I took a `fresh-install` snapshot of each VM (RAM not included).
 
+For each host below, the hardware screenshot shows the single NIC on the right bridge, and the terminal shows the address it received.
+
+**victim-deb01 (VICTIM)**
+
 ![victim-deb01 hardware: NIC on vmbr3 (MAC redacted)](images/21-victim-vm-hardware.png)
+
+*VM 101: 1 GiB, 1 core, 8 GB raw disk, one NIC on `vmbr3`.*
+
 ![victim-deb01 lease inside the VICTIM range](images/22-victim-dhcp-lease.png)
+
+*`ip -br a`: `ens18` has 10.10.30.170/24, inside the VICTIM range.*
+
+**attacker-deb01 (ATTACKER)**
+
 ![attacker-deb01 hardware: NIC on vmbr2 (MAC redacted)](images/25-attacker-vm-hardware.png)
+
+*VM 102, cloned from VM 101: same size, one NIC on `vmbr2`.*
+
 ![attacker-deb01 lease inside the ATTACKER range](images/26-attacker-dhcp-lease.png)
+
+*`ip -br a` and `ip route`: 10.10.20.139/24 from DHCP, default route via 10.10.20.1.*
+
+**mgmt-deb01 (MGMT)**
+
 ![mgmt-deb01 hardware: NIC on vmbr1 (MAC redacted)](images/34-mgmt-vm-hardware.png)
+
+*VM 103, cloned from VM 101: same size, one NIC on `vmbr1`.*
+
 ![mgmt-deb01 lease inside the MGMT range](images/35-mgmt-dhcp-lease.png)
+
+*`ip -br a` and `ip route`: 10.10.10.164/24 from DHCP, default route via 10.10.10.1.*
 
 ## Snapshots and backups
 
 I take a Proxmox snapshot of VM 100 (RAM not included) before each risky change. Current list: `base-config`, `interfaces-added`, `segment-rules`, `mgmt-rules`, `dhcp-added`. I retook `mgmt-rules` after fixing a rule-removal error (see [Findings 8](findings.md)), so it reflects the clean MGMT rule set. Each test VM (101, 102, 103) has its own `fresh-install` snapshot. I also made encrypted backups of the Proxmox configuration, kept offline. I did not commit any backup or the OPNsense `config.xml`, because they contain credential hashes and keys.
 
 ![Proxmox snapshot list for VM 100](images/10-snapshot-list.png)
+
+*VM 100 snapshot list, taken early in the build when only `base-config` existed. The later snapshots listed above were added after this screenshot.*
