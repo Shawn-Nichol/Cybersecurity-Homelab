@@ -1,6 +1,6 @@
 # 02 – Network Segmentation with OPNsense
 
-**Status:** Nearly complete. The firewall, four lab segments, per-segment rules, DHCP and three Debian test hosts are built, and tests T01–T09 have been run with firewall log evidence. Two items cannot be run yet: T04 from the SIEM segment (no host there until Phase 04) and T10 (needs a second device on the home network). See [Verification](#verification).
+**Status:** Nearly complete. The firewall, four lab segments, per-segment rules, DHCP and three Debian test hosts are built, and tests T01–T09 have been run with firewall log evidence. Still pending: T01 from ATTACKER and MGMT (hosts exist, not yet run), T01 and T04 from the SIEM segment (no host there until Phase 04), and T10 (needs a second device on the home network). See [Verification](#verification).
 
 ## Overview
 
@@ -10,45 +10,46 @@ This README documents what I have built and verified so far. Anything not yet bu
 
 ## What This Demonstrates
 
-Demonstrated so far:
+**Segmentation design**
+- Building isolated virtual networks on Proxmox (Linux bridges with no ports and no host IP)
+- Deploying a virtual firewall with five NICs, and verifying NIC-to-bridge mapping by comparing MAC addresses in OPNsense against the Proxmox VM hardware
+- Catching and correcting a default interface assignment that put the WAN and LAN on the wrong NICs
 
-- Building isolated virtual networks on Proxmox (Linux bridges with no ports)
-- Deploying a virtual firewall with five NICs and mapping NIC order to interface names
-- Verifying NIC-to-bridge mapping by comparing MAC addresses in OPNsense against the Proxmox VM hardware
-- Verifying a downloaded installer against a published SHA-256 checksum before use
-- Identifying and correcting a default interface assignment that put the WAN and LAN on the wrong NICs
-- Assigning, addressing, and naming firewall interfaces per segment (static IPv4, IPv6 off)
-- Using a network alias (`RFC1918`) so rules read as policy instead of prefix lists
-- Designing ordered, per-interface firewall rules: narrow allows to the gateway first, a logged block on private space, then a scoped internet allow
-- Restoring the administration anti-lockout rule and adding an explicit, documented GUI rule on MGMT
-- Removing default allow-all rules after replacing them with scoped rules, and confirming admin access afterwards
-- Reviewing my own rule sets and correcting errors before relying on them
-- Identifying the existing DHCP service (Dnsmasq) and extending it to two more segments without running two DHCP servers
-- Reducing exposure on a firewall WAN: restricting GUI access to one host, and removing an unneeded IPv6 address
+**Rule engineering**
+- Designing ordered, per-interface rules: narrow allows to the gateway first, a logged block on private space (`RFC1918` alias), then a scoped internet allow
+- Replacing default allow-all rules with scoped rules, and reviewing my own rule sets to catch errors before relying on them
+- Extending the existing DHCP service (Dnsmasq) to more segments without running two DHCP servers
+
+**Verification with log evidence**
+- Testing policy from a host inside each segment, and counting a block as passed only when the terminal result and a logged block row in OPNsense Live View agree
+- Demonstrating a one-directional rule (MGMT can reach VICTIM on SSH, VICTIM cannot reach MGMT) and a temporary allow rule tested blocked, allowed, blocked
+- Filtering a noisy firewall log by label and source to isolate the entries for one test
+
+**Change safety**
+- Snapshotting before each risky change and keeping encrypted, offline configuration backups
+- Restoring the administration anti-lockout rule and adding an explicit MGMT GUI rule before removing default allows
 - Recovering from a self-inflicted GUI lockout through the VM console
-- Snapshotting before each risky change and backing up (encrypted) before and after configuration changes
 
-- Cloning a test VM from a snapshot and giving each clone its own hostname, SSH host keys and machine ID
-- Testing firewall policy from hosts inside each segment, and confirming every blocked and allowed path in the OPNsense Live View log instead of relying on a timeout alone
-- Filtering a noisy firewall log (by label and source) to isolate the entries for one test
-- Demonstrating a one-directional rule: MGMT can reach VICTIM on SSH, VICTIM cannot reach MGMT
-- Testing a temporary allow rule in a blocked, allowed, blocked sequence, then disabling it
+**Hardening and supply chain**
+- Reducing WAN exposure: GUI access limited to one host, and an unneeded public IPv6 address removed
+- Verifying installers against published checksums, and stating what a checksum does not prove
+- Cloning test VMs with unique hostnames, SSH host keys and machine IDs
 
 ## Architecture
 
 | Zone | Bridge | Subnet | Firewall NIC | Gateway | DHCP | Status |
 |---|---|---|---|---|---|---|
 | WAN (home LAN) | `vmbr0` | home network (static address on the firewall) | `vtnet0` | home router | n/a | Configured |
-| MGMT | `vmbr1` | 10.10.10.0/24 | `vtnet1` | 10.10.10.1 | .100–.199 | Configured, rules built |
-| ATTACKER | `vmbr2` | 10.10.20.0/24 | `vtnet2` | 10.10.20.1 | .100–.199 | Configured, rules built |
-| VICTIM | `vmbr3` | 10.10.30.0/24 | `vtnet3` | 10.10.30.1 | .100–.199 | Configured, rules built |
-| SIEM | `vmbr4` | 10.10.40.0/24 | `vtnet4` | 10.10.40.1 | none (static hosts) | Configured, rules built |
+| MGMT | `vmbr1` | 10.10.10.0/24 | `vtnet1` | 10.10.10.1 | .100–.199 | Configured, tested |
+| ATTACKER | `vmbr2` | 10.10.20.0/24 | `vtnet2` | 10.10.20.1 | .100–.199 | Configured, tested |
+| VICTIM | `vmbr3` | 10.10.30.0/24 | `vtnet3` | 10.10.30.1 | .100–.199 | Configured, tested |
+| SIEM | `vmbr4` | 10.10.40.0/24 | `vtnet4` | 10.10.40.1 | none (static hosts) | Configured, rules built; no host until Phase 04 |
 
 `vmbr1` to `vmbr4` have no bridge ports and no IP on the Proxmox host. The lab zones cannot reach the Proxmox UI except through rules I allow on the firewall.
 
 ![Lab network design](images/00-diagram.svg)
 
-*Planned design. Interfaces and rules are now built; no test hosts are attached yet.*
+*Lab design. MGMT, ATTACKER and VICTIM each have a Debian test host; the SIEM segment has no host until Phase 04.*
 
 ## Deployment
 
@@ -154,6 +155,16 @@ Console menu after IPv6 was set to None. The WAN shows only an IPv4 line. WAN ad
 
 ![OPNsense console menu with WAN address and certificate fingerprint redacted](images/05b-console-menu.png)
 
+### WAN access and rules
+
+My workstation is on the same network as the firewall's WAN. To reach the GUI from the WAN side I added one WAN rule (Findings 2 describes the lockout this caused the first time):
+
+| Action | Protocol | Source | Destination | Port | Description |
+|---|---|---|---|---|---|
+| Pass | TCP | single admin workstation (/32) | This Firewall | 443 | Admin workstation to firewall GUI |
+
+![WAN rule list: single admin workstation to firewall GUI on 443](images/07-wan-rules.png)
+
 ### Segment interfaces (ATTACKER, VICTIM, SIEM)
 
 I added `vtnet2`, `vtnet3` and `vtnet4` under Interfaces → Assignments, enabled each one, and set a description. I renamed the `lan` description to `MGMT`; its identifier stays `lan`, which is normal. Each interface uses IPv4 Static and IPv6 None:
@@ -181,11 +192,11 @@ I created an alias `RFC1918` (type Network(s)) containing `10.0.0.0/8`, `172.16.
 
 While preparing the MGMT clean-up I checked Firewall → Settings → Advanced and found **Disable administration anti-lockout rule** ticked, which I had set earlier in the build. I unticked it and saved. The automatically generated rules on MGMT then listed two "anti-lockout rule" entries (TCP to This Firewall, ports 80 and 443). That keeps GUI access on MGMT available even after the default allow rules are removed. I also added my own explicit MGMT rule for the GUI (below) so the access path does not depend on the generated rule alone.
 
-<!-- ![Anti-lockout rule enabled and listed under automatically generated rules](images/14b-anti-lockout-enabled.png) -->
+![Anti-lockout rule enabled and listed under automatically generated rules (other generated rules redacted)](images/14b-anti-lockout-enabled.png)
 
 ### Firewall rules
 
-Rules on OPNsense are evaluated per interface on traffic entering it, first match wins, and the default is deny. Every segment gateway address is itself RFC1918 space, so on each interface the narrow allows to the gateway sit **above** the block on RFC1918. If the block came first, ping and DNS to the firewall would also be blocked. On VICTIM and MGMT the broad "any" pass sits **below** the block, so it can never match private ranges. In the rule tables below, DNS is destination port 53 (OPNsense shows it as `domain`).
+Rules on OPNsense are evaluated per interface on traffic entering it, first match wins, and the default is deny. Every segment gateway address is itself RFC1918 space, so on each interface the narrow allows to the gateway sit **above** the block on RFC1918. If the block came first, ping and DNS to the firewall would also be blocked. On VICTIM and MGMT the broad "any" pass sits **below** the block, so it can never match private ranges. In the rule tables below, DNS is destination port 53 (OPNsense shows it as `domain`). "This Firewall" covers every address on the firewall, including the WAN address, so the ICMP and DNS allows also permit those two services to the WAN address from each segment. I accept that: they are the same services the firewall already offers on each gateway.
 
 **VICTIM**
 
@@ -263,16 +274,6 @@ Each host's default route pointed at its segment gateway (`.1`), set by DHCP. I 
 ![mgmt-deb01 hardware: NIC on vmbr1 (MAC redacted)](images/34-mgmt-vm-hardware.png)
 ![mgmt-deb01 lease inside the MGMT range](images/35-mgmt-dhcp-lease.png)
 
-### WAN access and rules
-
-My workstation is on the same network as the firewall's WAN. To reach the GUI I added one WAN rule:
-
-| Action | Protocol | Source | Destination | Port | Description |
-|---|---|---|---|---|---|
-| Pass | TCP | single admin workstation (/32) | This Firewall | 443 | Admin workstation to firewall GUI |
-
-![WAN rule list: single admin workstation to firewall GUI on 443](images/07-wan-rules.png)
-
 ### Compensating controls and accepted risks
 
 | Item | Type | Notes |
@@ -294,7 +295,7 @@ I take a Proxmox snapshot of VM 100 (RAM not included) before each risky change.
 
 ![Proxmox snapshot list for VM 100](images/10-snapshot-list.png)
 
-## Detection / Investigation
+## Testing and Evidence
 
 I ran each test from the Debian host on the segment under test, then confirmed the result in Firewall → Log Files → Live View. A timeout alone cannot tell a firewall block from a host that does not answer, so I counted a blocked test as passed only when the terminal result and a logged block row agreed. Live View timestamps are in UTC.
 
@@ -309,6 +310,7 @@ curl -4 -sS -k -m 5 -o /dev/null https://<Proxmox host>:8006                   #
 timeout 5 bash -c '</dev/tcp/10.10.40.10/1514'; echo "exit: $?"                # T09
 
 # attacker-deb01
+curl -4 -sS -k -m 5 -o /dev/null https://<Proxmox host>:8006; echo "exit: $?"   # T04
 timeout 5 bash -c '</dev/tcp/10.10.30.170/22'; echo "exit: $?"                 # T05a, T05b
 timeout 5 bash -c '</dev/tcp/10.10.40.10/443'; echo "exit: $?"                 # T06
 timeout 5 bash -c '</dev/tcp/10.10.20.1/443'; echo "exit: $?"                  # T07
@@ -329,7 +331,7 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 | T04 (ATTACKER) | curl exit 28 | 5 TCP rows to :8006, label `ATTACKER block RFC1918` |
 | T05a | exit 124 | 5 TCP rows to `10.10.30.170:22`, label `ATTACKER block RFC1918` |
 | T05b (rule enabled) | exit 0 | 1 pass row, label `ATTACKER to VICTIM SSH`, plus a matching `VICTIM Out` pass row |
-| T05 (rule disabled again) | exit 124 | 5 block rows to `10.10.30.170:22` |
+| T05c (rule disabled again) | exit 124 | 5 block rows to `10.10.30.170:22` |
 | T06 | exit 124 | 5 TCP rows to `10.10.40.10:443`, label `ATTACKER block RFC1918` |
 | T07 | exit 124 | 5 TCP rows to `10.10.20.1:443`, same label |
 | T08a | exit 0 | pass row on MGMT to `10.10.30.170:22`, label `MGMT SSH to VICTIM` |
@@ -338,7 +340,7 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 
 **Reading the rows.** A blocked TCP attempt produced 5 log rows with the same source port. I read that as one connection attempt retransmitting its first packet about once a second until my 5-second timeout, not five separate connections. A passed connection produced one row, because only the first packet of a connection is logged.
 
-**What the tests do and do not show.** No host exists on the SIEM segment yet, so T06 and T09 show that the firewall dropped the traffic, not that a service refused it; the log rows are the evidence. T05 shows the same connection blocked, allowed and blocked again as I enabled and disabled one logged rule. T08 shows a one-directional policy: MGMT can reach VICTIM on SSH and VICTIM cannot reach MGMT. T04 was not run from the SIEM segment.
+**What the tests do and do not show.** No host exists on the SIEM segment yet, so T06 and T09 show that the firewall dropped the traffic, not that a service refused it; the log rows are the evidence. T05a–c show the same connection blocked, allowed and blocked again as I enabled and disabled one logged rule. T08 shows a one-directional policy: MGMT can reach VICTIM on SSH and VICTIM cannot reach MGMT. T04 was not run from the SIEM segment.
 
 **Unplanned observation.** `attacker-deb01` tried to reach many different public NTP servers (UDP 123) about every 10 seconds. Each attempt was blocked with the label `Default deny / state violation rule`, not my block rule, because the destination is not private space and ATTACKER has no internet rule. That is consistent with ATTACKER having no path to the internet, although it was not a planned test.
 
@@ -347,7 +349,7 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 ![attacker-deb01 terminal: T04 to T07](images/28-attacker-t04-t07.png)
 ![Live View: ATTACKER blocks filtered by label contains RFC1918](images/27-attacker-blocks-liveview.png)
 ![Live View: T05 blocked, allowed, blocked](images/29-attacker-t05-liveview.png)
-![Live View: T05b pass row with the test rule enabled](images/29-attacker-t05b-liveview.png)
+![Live View: T05b pass row with the test rule enabled](images/29b-attacker-t05b-liveview.png)
 ![attacker-deb01 terminal: T05b enabled then disabled](images/30-attacker-t05b-terminal.png)
 ![ATTACKER rules after T05: test rule disabled](images/31-attacker-rules-after-t05.png)
 ![Live View: VICTIM block to SIEM :1514 (T09)](images/32-victim-t09-liveview.png)
@@ -367,7 +369,7 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 7. **Anti-lockout rule was disabled.** The "Disable administration anti-lockout rule" option was ticked, which I had set earlier in the build. I only noticed it while planning the MGMT clean-up. After unticking and saving, the generated rules showed the anti-lockout entries for ports 80 and 443. Had I removed the MGMT default allows first, MGMT would have had no GUI path of its own.
 8. **IPv4 default allow rule survived my first clean-up.** After building the new MGMT rules and deleting defaults, review of the rule list showed the IPv6 default gone but the IPv4 "Default allow LAN to any" rule still present. With it in place, my block rule below it could never match. I do not know why the first delete missed it. I deleted it, applied, confirmed the list showed six rules, and retook the `mgmt-rules` snapshot.
 9. **Rule review caught two small errors.** One VICTIM rule description had a typo, and the MGMT SSH rule had its source set to `any` instead of `MGMT net`. I corrected both and re-applied. Lesson: review each rule list against the plan before relying on it.
-10. **Alias showed blank "Loaded" cells.** The grid showed no loaded count for `RFC1918`, so I did not rely on it. Firewall → Diagnostics → Aliases listed the three ranges. The block-rule tests below will confirm it works.
+10. **Alias showed blank "Loaded" cells.** The grid showed no loaded count for `RFC1918`, so I did not rely on it. Firewall → Diagnostics → Aliases listed the three ranges. The tests in [Testing and Evidence](#testing-and-evidence) then confirmed the alias in use: T03 (home router, 192.168.0.0/16) and T04–T09 (10.0.0.0/8) all hit a `block RFC1918` rule. The 172.16.0.0/12 range has not been exercised.
 11. **DHCP was already running on Dnsmasq, not Kea.** Kea was present but disabled. I extended Dnsmasq rather than enabling a second DHCP server.
 12. **Could not log in after the Debian install.** Neither the root nor the user password worked at the console. I did not determine why; the likely causes are a typing error or a key being mapped differently by the browser console, but I did not test either. I reset both passwords by editing the boot entry in GRUB to start a shell (`init=/bin/bash`), remounting the disk read-write and running `passwd`. The new passwords then worked, which suggests the console keyboard mapping was fine.
 13. **Passing rules leave no log row unless logging is on.** My first T05b allow rule had logging off, so a passing test would have produced no evidence. I ticked Log on that rule before testing and confirmed the pass row in Live View. The block rules already had logging on.
@@ -375,30 +377,40 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 
 ## Verification
 
+Evidence links open the screenshot in `images/`.
+
 | ID | Test | Expected | Result | Evidence |
 |---|---|---|---|---|
-| V01 | Bridges `vmbr1`–`vmbr4` exist with no ports | Present | Pass | `01-bridges.png` |
-| V02 | Installer SHA-256 matches published value | Match | Pass | `03a`, `03b` |
-| V03 | WAN and LAN on the intended NICs | `vtnet0` / `vtnet1` | Pass (after fix) | `04-interfaces-assigned.png` |
+| V01 | Bridges `vmbr1`–`vmbr4` exist with no ports | Present | Pass | [`01`](images/01-bridges.png) |
+| V02 | Installer SHA-256 matches published value | Match | Pass | [`03a`](images/03a-iso-checksum-node.png), [`03b`](images/03b-iso-checksum-website.png) |
+| V03 | WAN and LAN on the intended NICs | `vtnet0` / `vtnet1` | Pass (after fix) | [`04`](images/04-interfaces-assigned.png) |
 | V04 | GUI reachable after firewall reboot | Reachable | Pass | Observed; no screenshot |
-| V05 | Each `vtnet` MAC matches its Proxmox NIC and bridge | `vtnet0`–`4` on `vmbr0`–`4` | Pass | `11`, `11b` |
-| V06 | Segment interfaces have intended static addresses | 10.10.10/20/30/40.1/24 | Pass | `12-interface-ip-config.png` |
-| V07 | `RFC1918` alias loaded with three ranges | Listed in Diagnostics | Pass | `13`; Diagnostics view observed |
-| V08 | Anti-lockout rule present on MGMT | Ports 80 and 443 listed | Pass | `14b` (pending commit) |
-| V09 | MGMT default allows removed, GUI still reachable via WAN | Six rules; GUI loads | Pass | `18-rules-mgmt.png`; GUI access observed |
-| V10 | DHCP leases on MGMT, ATTACKER, VICTIM | Address inside each range | Pass (.164, .139, .170) | `19`, `22`, `26`, `35` |
-| T01 | Any segment → gateway ping and DNS | Pass | Pass from VICTIM. Not run from ATTACKER, MGMT or SIEM | `23` |
-| T02 | VICTIM → internet HTTPS | Pass | Pass (`HTTP/2 302`) | `23` |
-| T03 | VICTIM → home router | Blocked, logged | Pass | `23`, `24` |
-| T04 | VICTIM / ATTACKER / SIEM → Proxmox :8006 | Blocked, logged | Pass from VICTIM and ATTACKER. Not run from SIEM (no host) | `24`, `27`, `28` |
-| T05a/b | ATTACKER → VICTIM :22, no rule, rule enabled, rule disabled | Blocked, pass, blocked | Pass | `27`, `29`, `30` |
-| T06 | ATTACKER → SIEM :443 | Blocked, logged | Pass (no SIEM host; block shown in the log) | `27`, `28` |
-| T07 | ATTACKER → firewall GUI :443 | Blocked, logged | Pass | `27`, `28` |
-| T08a/b | MGMT → VICTIM :22; VICTIM → MGMT :22 | Pass; blocked, logged | Pass | `36`, `37`, `38` |
-| T09 | VICTIM → SIEM :1514 (placeholder for Phase 04) | Blocked, logged | Pass (no SIEM host; block shown in the log) | `32`, `33` |
-| T10 | Non-admin host → firewall WAN :443 | Blocked | Not testable yet (only one host on the home network) | |
-| O01 | ATTACKER → public NTP (observed, not planned) | Default deny | Observed blocked, label `Default deny / state violation rule` | `29` |
+| V05 | Each `vtnet` MAC matches its Proxmox NIC and bridge | `vtnet0`–`4` on `vmbr0`–`4` | Pass | [`11`](images/11-interfaces-assignments.png), [`11b`](images/11b-vm-nic-mapping.png) |
+| V06 | Segment interfaces have intended static addresses | 10.10.10/20/30/40.1/24 | Pass | [`12`](images/12-interface-ip-config.png) |
+| V07 | `RFC1918` alias loaded with three ranges | Listed in Diagnostics | Pass | [`13`](images/13-alias-rfc1918.png); Diagnostics view observed |
+| V08 | Anti-lockout rule present on MGMT | Ports 80 and 443 listed | Pass | [`14b`](images/14b-anti-lockout-enabled.png) |
+| V09 | MGMT default allows removed, GUI still reachable via WAN | Six rules; GUI loads | Pass | [`18`](images/18-rules-mgmt.png); GUI access observed |
+| V10 | DHCP leases on MGMT, ATTACKER, VICTIM | Address inside each range | Pass (.164, .139, .170) | [`19`](images/19-dhcp-ranges.png), [`22`](images/22-victim-dhcp-lease.png), [`26`](images/26-attacker-dhcp-lease.png), [`35`](images/35-mgmt-dhcp-lease.png) |
+| T01 | Any segment → gateway ping and DNS | Pass | Pass from VICTIM. **Pending** from ATTACKER and MGMT; SIEM has no host | [`23`](images/23-victim-t01-t04.png) |
+| T02 | VICTIM → internet HTTPS | Pass | Pass (`HTTP/2 302`) | [`23`](images/23-victim-t01-t04.png) |
+| T03 | VICTIM → home router | Blocked, logged | Pass | [`23`](images/23-victim-t01-t04.png), [`24`](images/24-victim-t03-t04-liveview.png) |
+| T04 | VICTIM / ATTACKER / SIEM → Proxmox :8006 | Blocked, logged | Pass from VICTIM and ATTACKER. Not run from SIEM (no host) | [`24`](images/24-victim-t03-t04-liveview.png), [`27`](images/27-attacker-blocks-liveview.png), [`28`](images/28-attacker-t04-t07.png) |
+| T05a–c | ATTACKER → VICTIM :22: no rule, rule enabled, rule disabled | Blocked, pass, blocked | Pass | [`27`](images/27-attacker-blocks-liveview.png), [`29`](images/29-attacker-t05-liveview.png), [`29b`](images/29b-attacker-t05b-liveview.png), [`30`](images/30-attacker-t05b-terminal.png), [`31`](images/31-attacker-rules-after-t05.png) |
+| T06 | ATTACKER → SIEM :443 | Blocked, logged | Pass (no SIEM host; block shown in the log) | [`27`](images/27-attacker-blocks-liveview.png), [`28`](images/28-attacker-t04-t07.png) |
+| T07 | ATTACKER → firewall GUI :443 | Blocked, logged | Pass | [`27`](images/27-attacker-blocks-liveview.png), [`28`](images/28-attacker-t04-t07.png) |
+| T08a/b | MGMT → VICTIM :22; VICTIM → MGMT :22 | Pass; blocked, logged | Pass | [`36`](images/36-t08a-mgmt-terminal.png), [`37`](images/37-t08b-victim-terminal.png), [`38`](images/38-t08-liveview.png) |
+| T09 | VICTIM → SIEM :1514 (placeholder for Phase 04) | Blocked, logged | Pass (no SIEM host; block shown in the log) | [`32`](images/32-victim-t09-liveview.png), [`33`](images/33-victim-t09-terminal.png) |
+| T10 | Non-admin host → firewall WAN :443 | Blocked | **Pending** (only one host on the home network) | |
+| O01 | ATTACKER → public NTP (observed, not planned) | Default deny | Observed blocked, label `Default deny / state violation rule` | [`29`](images/29-attacker-t05-liveview.png) |
 
+## Next Steps
 
+Open items before this phase is closed, or carried into later phases:
 
-
+- Run T01 from `attacker-deb01` and `mgmt-deb01`.
+- Run T01 and T04 from the SIEM segment once the Wazuh host exists (Phase 04).
+- Run T10 once a second device is on the home network.
+- Verify the OPNsense and Debian installer **signatures** (OPNsense `.sig` with its published public key; Debian `SHA512SUMS.sign` with `gpg`), so the check covers a compromised mirror and not only a corrupted download.
+- Delete the disabled ATTACKER to VICTIM SSH test rule.
+- Narrow or remove the "temp internet" rules on VICTIM and MGMT before the attack-simulation phase.
+- Replace the WAN GUI rule with access through a jump host on MGMT.
