@@ -370,9 +370,8 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 10. **Alias showed blank "Loaded" cells.** The grid showed no loaded count for `RFC1918`, so I did not rely on it. Firewall → Diagnostics → Aliases listed the three ranges. The block-rule tests below will confirm it works.
 11. **DHCP was already running on Dnsmasq, not Kea.** Kea was present but disabled. I extended Dnsmasq rather than enabling a second DHCP server.
 12. **Could not log in after the Debian install.** Neither the root nor the user password worked at the console. I did not determine why; the likely causes are a typing error or a key being mapped differently by the browser console, but I did not test either. I reset both passwords by editing the boot entry in GRUB to start a shell (`init=/bin/bash`), remounting the disk read-write and running `passwd`. The new passwords then worked, which suggests the console keyboard mapping was fine.
-13. **Command-entry errors on the test hosts.** I misspelled a domain in two test commands (`debain.org`). A name resolved even so, which showed that DNS worked, but it was not the domain I meant, so I did not use that output and reran with the correct spelling. A command failed with `command not found` because I used `su` instead of `su -`, which left `/usr/sbin` out of the PATH; I switched to a login shell and used `ssh-keygen -A`. I also had to install `curl`, which was missing. Lesson: read each command back before running it, and check the prompt path.
-14. **Passing rules leave no log row unless logging is on.** My first T05b allow rule had logging off, so a passing test would have produced no evidence. I ticked Log on that rule before testing and confirmed the pass row in Live View. The block rules already had logging on.
-15. **A noisy log hid the test rows.** The WAN logged blocked broadcast traffic from another device on my home network, and the ATTACKER host's NTP attempts filled the 25-row table within minutes. I filtered by interface, source address and `label contains RFC1918` to isolate each test. The older rows were still in the log.
+13. **Passing rules leave no log row unless logging is on.** My first T05b allow rule had logging off, so a passing test would have produced no evidence. I ticked Log on that rule before testing and confirmed the pass row in Live View. The block rules already had logging on.
+14. **A noisy log hid the test rows.** The WAN logged blocked broadcast traffic from another device on my home network, and the ATTACKER host's NTP attempts filled the 25-row table within minutes. I filtered by interface, source address and `label contains RFC1918` to isolate each test. The older rows were still in the log.
 
 ## Verification
 
@@ -400,8 +399,6 @@ The `/dev/tcp` form tests a TCP port with bash alone. Exit `0` means connected, 
 | T10 | Non-admin host → firewall WAN :443 | Blocked | Not testable yet (only one host on the home network) | |
 | O01 | ATTACKER → public NTP (observed, not planned) | Default deny | Observed blocked, label `Default deny / state violation rule` | `29` |
 
-Evidence images are referenced by filename. Their placeholders in this document stay commented out until the files are committed.
 
-## Next
 
-Before I close this phase: delete the disabled ATTACKER-to-VICTIM SSH test rule, verify the offline backups of the Proxmox and OPNsense configuration, take a final VM 100 snapshot, and commit the redacted evidence. T04 from the SIEM segment and T10 stay open and will be run when a SIEM host and a second home-network device exist. After that: [03 – Core lab (AD, endpoints, Sysmon)](../03-core-lab/README.md).
+
